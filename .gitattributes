@@ -1,0 +1,5 @@
+# Preserve the exact bytes used by the Windows installer's SHA-256 checks.
+.gitattributes text eol=lf export-ignore
+/ai-collaboration/** -text
+/AI-COLLABORATION-RULES.md -text
+/README-KO.txt -text

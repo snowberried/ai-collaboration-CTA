@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI Collaboration"
+  short_description: "Codex와 Antigravity 간 구독 기반 읽기 전용 독립 기술 검토"
+  default_prompt: "$ai-collaboration 으로 민감정보를 제거한 예시를 상대 AI에게 독립 검토받아 주세요."
