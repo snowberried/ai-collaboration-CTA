@@ -1,9 +1,9 @@
 ﻿AI 협업 스킬  |  Windows 노트북 설치 안내
-2026-12-23  v3  ·  Codex ↔ Antigravity
+2026-12-27  v4  ·  Codex ↔ Antigravity
 
 노트북에서 시작하기
 
-1. ai-collaboration-windows-20261223-v3.zip을 노트북의 새 로컬 폴더에 풉니다.
+1. GitHub 저장소에서 Code → Download ZIP을 선택하고 새 로컬 폴더에 풉니다.
    또는 USB의 skills 폴더에서 README-KO.txt, AI-COLLABORATION-RULES.md와
    ai-collaboration 폴더를 함께 복사합니다. 둘 중 한 방법만 쓰면 됩니다.
 2. 노트북의 Codex에서 README-KO.txt가 보이는 로컬 폴더를 엽니다.
@@ -12,7 +12,7 @@
 
 [요청문 시작]
 이 폴더의 README-KO.txt와 ai-collaboration 스킬을 읽고 이 Windows 노트북에 설치해 줘.
-먼저 아래 v3 파일별 SHA-256으로 스킬 파일 4개와 공통 규칙을 대조해.
+먼저 아래 v4 파일별 SHA-256으로 스킬 파일 4개와 공통 규칙을 대조해.
 불일치하면 설치를 중단하고 알려 줘.
 
 ai-collaboration 폴더의 4개 파일을 같은 구조로
@@ -78,10 +78,16 @@ node $review from-antigravity complex --check
 %LOCALAPPDATA%\ai-collaboration\verified-cli.json 에 해시가 등록됩니다.
 오류가 나면 SKILL.md의 실패 처리와 CLI 업데이트 재검증 절차를 확인합니다.
 
-v3의 협업 동작
+v4의 협업 동작
 
 • Gemini Neon과 Carbon은 Medium, Claude Sonnet과 Opus는 High를 사용합니다.
-• 두 모델 교차 검토 시 병렬로 실행하고 한쪽만 완료되면 부분 검토로 표시합니다.
+• 두 모델의 주간·5시간 잔여량이 각각 5% 이상이면 병렬로 검토합니다.
+  한쪽만 기준을 충족하면 해당 모델만 실행합니다. 제외된 모델은 횟수를 쓰지 않습니다.
+  둘 다 부족하거나 요청한 한도 정보가 누락·중복되거나 잘못되면 전송하지 않습니다.
+  단독 요청에서 잔여량이 부족해도 다른 모델로 바꾸지 않습니다.
+• 한도 부족으로 한쪽을 제외하면 사전 점검과 실제 검토 모두 종료 코드 1을 반환합니다.
+  표준 출력의 partial: true와 표준 오류의 QUOTA, skipped: true를 함께 확인합니다.
+  정상 답변이 하나면 부분 검토입니다. 두 모델 모두 완료해야 교차 검토가 끝납니다.
 • 한 작업은 양방향 합계 최대 2회입니다. 유형을 바꿔도 같은 모델을 다시 부르지
   않습니다. 전송 후 실패와 시간 초과도 횟수에 포함합니다.
 • agy의 실제 검토는 응답 120초, 개별 프로세스 140초가 상한입니다.
@@ -91,11 +97,16 @@ v3의 협업 동작
 
 이전 설치본 업데이트 기준
 
-이미 v3의 네 파일과 같으면 수정하지 않습니다. agents/openai.yaml과
-scripts/verify-build.ps1이 v3와 일치하고, 아래 두 파일이 동일한 이전 배포본의
+이미 v4의 네 파일과 같으면 수정하지 않습니다. agents/openai.yaml과
+scripts/verify-build.ps1이 v4와 일치하고, 아래 두 파일이 동일한 이전 배포본의
 한 쌍과 모두 일치할 때만 기존 두 파일을 스킬 폴더 밖에 백업하고 교체합니다.
 그 외의 변경 사항은 보존하고 차이를 보고합니다. 교체 후 해시 확인에 실패하면
 백업으로 복원합니다. 이 절의 해시는 스킬 파일 비교에만 사용합니다.
+
+v3 SKILL.md
+EBBFDEC2B5525BD50B577A64A1932D094D36099286C011C9623BC28E0C2E7FAD
+v3 scripts/review.mjs
+0DB14DC9C37F590C1F4ECB9211830CE0EA38506A9F5F31C61EFC9F2F6F2AA45F
 
 v2 SKILL.md
 45E47E47009296049606D92ED7F3CB74B51F5D4BA8FBA2C75A0C5EB5C81E9C4F
@@ -107,16 +118,16 @@ v1 SKILL.md
 v1 scripts/review.mjs
 3908B769156F8DD6AEE633152F8E6390753573F3D6429A2E0401341D50847801
 
-v3 파일별 SHA-256
+v4 파일별 SHA-256
 
 ai-collaboration/SKILL.md
-EBBFDEC2B5525BD50B577A64A1932D094D36099286C011C9623BC28E0C2E7FAD
+31B5D59369041FA773933451FDD538A085A9EBF8CB399B30DA91C7FB6E75005A
 
 ai-collaboration/agents/openai.yaml
 1760356B4E0439B7A146D019F1EBE6ACEEE5F669C06FA3E6E648DADB897C10E5
 
 ai-collaboration/scripts/review.mjs
-0DB14DC9C37F590C1F4ECB9211830CE0EA38506A9F5F31C61EFC9F2F6F2AA45F
+90C1A3E3BCD6A8966111A20053C0FC4518BC3B12ABE8096ADC34D4BC8B2316FB
 
 ai-collaboration/scripts/verify-build.ps1
 643A5F5D6FFCA320713C21561B01462EE3C2E021278F2D0BB81DCEC7434BC22E

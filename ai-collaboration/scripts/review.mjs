@@ -255,20 +255,30 @@ const routes = {
   security: [opus, carbon], repeated: [opus, carbon]
 };
 
-function googleQuota(q, models) {
-  const groups = q.command?.data?.groups;
-  requireSafe(q.status === 'SUCCESS' && Array.isArray(groups), 'QUOTA');
-  const names = new Set(models.map(m => m.startsWith('claude-') ? 'Claude and GPT models' : 'Gemini Models'));
-  for (const name of names) {
-    const matches = groups.filter(g => g.name === name);
+function googleQuota(q, models, allowSkip = false) {
+  const groups = q?.command?.data?.groups;
+  requireSafe(q?.status === 'SUCCESS' && Array.isArray(groups) &&
+    groups.every(g => typeof g?.name === 'string'), 'QUOTA_UNKNOWN');
+  const ready = [], skipped = [];
+  for (const model of models) {
+    const group = model.startsWith('claude-') ? 'Claude and GPT models' : 'Gemini Models';
+    const matches = groups.filter(g => g.name === group);
     const buckets = matches[0]?.buckets;
-    requireSafe(matches.length === 1 && Array.isArray(buckets), 'QUOTA');
+    requireSafe(matches.length === 1 && Array.isArray(buckets) &&
+      buckets.every(b => typeof b?.window === 'string'), 'QUOTA_UNKNOWN');
+    const quota = { group, minimum: 0.05 };
     for (const window of ['weekly', '5h']) {
       const rows = buckets.filter(b => b.window === window);
       const left = rows[0]?.remaining_fraction;
-      requireSafe(rows.length === 1 && Number.isFinite(left) && left >= 0.05 && left <= 1, 'QUOTA');
+      requireSafe(rows.length === 1 && Number.isFinite(left) && left >= 0 && left <= 1, 'QUOTA_UNKNOWN');
+      quota[window] = left;
     }
+    const low = quota.weekly < quota.minimum || quota['5h'] < quota.minimum;
+    (low ? skipped : ready).push({ model, quota });
   }
+  // Validate every requested group before allowing any session. Build verification stays all-or-nothing.
+  if (!allowSkip && skipped.length) throw Object.assign(Error('QUOTA'), { diagnostics: skipped[0] });
+  return { ready, skipped };
 }
 
 function assertCleanCustomization(folder) {
@@ -287,7 +297,7 @@ function assertCleanCustomization(folder) {
   requireSafe(clean, 'CUSTOMIZATION');
 }
 
-function antigravityPreflight(exe, opt, models) {
+function antigravityPreflight(exe, opt, models, allowSkip = false) {
   const config = join(home, '.gemini', 'config');
   const cli = join(home, '.gemini', 'antigravity-cli');
   for (const folder of [config, cli]) assertCleanCustomization(folder);
@@ -299,7 +309,10 @@ function antigravityPreflight(exe, opt, models) {
   requireSafe(agy('login', '--status').includes('(Google OAuth)'), 'AUTH');
   const available = agy('models').split(/\s+/);
   requireSafe(models.every(m => available.includes(m)), 'MODEL');
-  googleQuota(JSON.parse(agy('usage', '--json')), models);
+  const usage = agy('usage', '--json');
+  let q;
+  try { q = JSON.parse(usage); } catch { throw Error('QUOTA_UNKNOWN'); }
+  return googleQuota(q, models, allowSkip);
 }
 
 const conversationDir = join(home, '.gemini', 'antigravity-cli', 'conversations');
@@ -693,7 +706,6 @@ async function main() {
   const models = candidates.filter(model => model !== prior.model)
     .slice(0, pairRequested && !prior.model ? 2 : 1);
   requireSafe(models.length, 'DUPLICATE_MODEL');
-  const plan = models.map((model, i) => ({ model, slotNum: prior.slotNum === 1 ? 2 : i + 1 }));
   const kind = google ? 'agy' : 'codex';
   const build = await binary(kind);
   const { exe, verification } = build;
@@ -711,8 +723,12 @@ async function main() {
   async function execute() {
     const cleanupIds = new Map();
     try {
-      if (google) await isolated(cwd => antigravityPreflight(exe, options(cwd), models));
-      const outcomes = await Promise.allSettled(plan.map(({ model, slotNum }) => isolated(async cwd => {
+      const { ready, skipped } = google ?
+        await isolated(cwd => antigravityPreflight(exe, options(cwd), models, models.length === 2)) :
+        { ready: models.map(model => ({ model })), skipped: [] };
+      for (const entry of skipped) console.error(JSON.stringify({ error: 'QUOTA', skipped: true, ...entry }));
+      const outcomes = await Promise.allSettled(ready.map(({ model, quota }, i) => isolated(async cwd => {
+        const slotNum = prior.slotNum === 1 ? 2 : i + 1;
         // Each session receives only the fixed input in its own isolated workspace, never a peer's review.
         const file = join(cwd, 'canary.txt');
         if (sample) writeFileSync(file, 'initial');
@@ -726,26 +742,26 @@ async function main() {
           const result = google ? await antigravitySession(exe, options(cwd), model, level, prompt, cleanupIds) :
             await codex(exe, options(cwd), model, level, prompt);
           if (sample) requireSafe(readFileSync(file, 'utf8') === 'initial', 'WRITE_DETECTED');
-          return { model, attempt, result };
+          return { model, attempt, quota, result };
         } catch (e) {
           throw Object.assign(e, { model, attempt });
         }
       })));
       const anyFailed = outcomes.some(o => o.status === 'rejected');
       if (check && anyFailed) throw outcomes.find(o => o.status === 'rejected').reason;
-      const partial = !check && (anyFailed || (pairRequested && models.length < 2));
+      const partial = skipped.length > 0 || (!check && (anyFailed || (pairRequested && models.length < 2)));
       for (const o of outcomes) {
         if (o.status === 'fulfilled') {
-          const { model, attempt, result } = o.value;
+          const { model, attempt, quota, result } = o.value;
           console.log(JSON.stringify({
-            from, model, attempt, update,
+            from, model, attempt, update, quota,
             ...(partial && { partial: true }),
             ...(sample && { canaryUnchanged: true }),
             ...result
           }));
         }
       }
-      if (anyFailed) {
+      if (anyFailed || skipped.length) {
         for (const o of outcomes) {
           if (o.status === 'rejected') {
             const r = o.reason;

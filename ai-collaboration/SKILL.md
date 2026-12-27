@@ -45,7 +45,9 @@ $level = 'standard'  # 위 표에서 현재 작업에 맞는 유형을 고른다
 node $review $from $level --check
 ```
 
-`--check`는 로그인·모델·한도·격리 정책만 확인한다. 프롬프트를 보내지 않고 횟수도 쓰지 않는다. 일반 검토와 버그의 두 모델을 함께 확인하려면 `--check --cross`를 쓴다. 실제 호출도 매번 사전 검사하며 실패하면 중단한다.
+`--check`는 로그인·모델·한도·격리 정책만 확인한다. 프롬프트를 보내지 않고 횟수도 쓰지 않는다. 일반 검토와 버그의 두 모델을 함께 확인하려면 `--check --cross`를 쓴다. 실제 호출도 매번 사전 검사한다.
+
+두 모델 중 한쪽만 5% 미만이면 사전 점검과 실제 검토 모두 가능한 한쪽만 진행한다. 제외된 모델은 세션을 열거나 횟수를 쓰지 않는다. 표준 오류에는 `QUOTA`와 `skipped: true`, 표준 출력에는 통과한 모델과 `partial: true`가 표시된다. 교차 검증은 미완료이므로 종료 코드는 1이다. **두 출력 모두 확인한다.** 사전 점검에서 한 모델의 격리 정책이 확인되고 다른 모델의 한도 부족 외에 오류가 없을 때만 원래 요청한 검토를 같은 유형과 옵션으로 진행할 수 있다. 실제 검토 결과가 있으면 다시 호출하지 않는다.
 
 목록에 모델이 없으면 임의로 대체하지 않는다. 구독별 모델은 [Google 모델 안내](https://antigravity.google/docs/models/)와 [OpenAI 모델 안내](https://learn.chatgpt.com/docs/models)를 참고한다.
 
@@ -69,6 +71,8 @@ Antigravity CLI의 [스트림 이벤트](https://antigravity.google/docs/cli/hea
 
 | 오류 | 의미 |
 |---|---|
+| `QUOTA` | 기본 한도가 부족하거나 CLI에서 사용량 제한을 알렸다. `quota`가 있으면 그룹별 `weekly`·`5h` 잔여 비율과 `minimum`을 확인한다. 0.05가 5%다. |
+| `QUOTA_UNKNOWN` | 요청한 그룹 또는 시간대의 잔여량을 확인할 수 없다. 전송 전에 전체 요청을 중단한다. |
 | `RESPONSE_TIMEOUT` | 전송 후 응답 기한에 도달했거나 CLI가 응답 시간 초과를 알렸다. |
 | `PROCESS_TIMEOUT` | 초기화와 종료를 포함한 전체 프로세스 제한에 도달했다. |
 | `INCOMPLETE_RESPONSE` | 최종 응답 단계 또는 정상적인 한 턴의 결과를 확인하지 못했다. |
@@ -85,10 +89,10 @@ Antigravity CLI의 [스트림 이벤트](https://antigravity.google/docs/cli/hea
 
 - 공통으로 매번 새 임시 작업 폴더를 만들고 프로젝트 경로나 부모의 API 키를 전달하지 않는다. 검토자가 실행할 명령을 승인하지 않는다. 격리 범위는 검토자의 도구와 작업 폴더다. 두 CLI는 같은 Windows 사용자 계정에서 인증·설정을 관리하며 Codex는 `ephemeral: true` 임시 스레드를 쓴다. 전역 규칙과 자동으로 로드되는 사용자 설정에도 민감한 내용을 두지 않는다.
 - Antigravity CLI는 격리 검증을 통과한 세션마다 대화 ID 한 개만 확인한다. 스트림에 ID가 없으면 생성 로그에서 후보 한 개를 찾는다. 세션 종료 후 실행 전에 없던 파일인지 대조하고 파일 내부의 대화 ID, 무작위 에이전트 이름, 임시 폴더가 모두 일치해야 정리 대상으로 인정한다. 모든 세션이 끝나면 파일이 교체되지 않았는지 다시 확인한 뒤 해당 ID만 `agy conversations clean`으로 정리하고 명령 종료 상태와 삭제 여부를 확인한다. 초기화가 실패하거나 파일 소유가 불분명하면 대화가 남을 수 있다. 정리 오류가 나면 검토를 다시 보내지 않고 오류를 보고한다.
-- [Antigravity CLI](https://antigravity.google/docs/cli/reference/)에서 Google OAuth만 사용한다. Neon·Carbon은 `Gemini Models`, Sonnet·Opus는 `Claude and GPT models` 그룹의 주간·5시간 기본 한도가 각각 5% 이상이어야 한다. 해당 그룹이나 한도가 누락·중복되거나 수치가 잘못되면 차단한다. 실행 시작 시 요청된 대상 모델·할당량 그룹 전체를 1회 통합 사전 검사하며, 한도 부족 시 다른 모델로 우회하지 않는다.
+- [Antigravity CLI](https://antigravity.google/docs/cli/reference/)에서 Google OAuth만 사용한다. Neon·Carbon은 `Gemini Models`, Sonnet·Opus는 `Claude and GPT models` 그룹의 주간·5시간 기본 한도가 각각 5% 이상이어야 한다. 실행 시작 시 요청된 대상 모델·그룹을 한 번에 검사한다. 그룹이나 한도가 누락·중복되거나 수치가 잘못되면 전체 요청을 차단한다. 두 모델을 함께 요청하고 모든 값이 유효한 경우에만 5% 미만인 모델을 제외한다. 둘 다 부족하거나 단독 대상이 부족하면 전송하지 않는다. 새 CLI 빌드 검증과 등록은 여전히 모든 대상이 통과해야 한다.
 - Gemini와 Claude 모두 기본 도구를 제외한 전용 에이전트, 샌드박스, `strict`, 파일 읽기·쓰기, 명령, 웹, MCP 거부를 함께 사용한다. 전역 `hooks.json`이나 활성 MCP 서버가 설정되어 있으면 `CUSTOMIZATION`으로 차단하되, 빈 `mcpServers` 객체나 비활성(`disabled: true`) 서버만 있는 `mcp_config.json`은 허용한다. 시작 로그의 6개 거부 규칙과 샌드박스 활성화, `init`의 모드·폴더·모델·에이전트가 모두 맞아야 전송한다. 도구 이름이 표시돼도 [권한 규칙](https://antigravity.google/docs/permissions/?tab=cli)이 실행을 통제한다. [초과 크레딧](https://antigravity.google/docs/cli/credits/)은 세션마다 `useG1Credits=false`로 끈다.
 - Codex는 CLI에 포함된 [App Server](https://learn.chatgpt.com/docs/app-server)를 표준 입출력으로만 잠깐 실행한다. 매번 `codex sandbox`로 임시 파일 덮어쓰기를 시도해 Windows의 접근 거부와 파일 원본 유지를 확인한다. 이어서 ChatGPT 개인 구독, Windows `elevated` 샌드박스, 표준 속도, 임시 스레드, 빈 실행 환경, 읽기 전용·네트워크 차단, 승인 불가를 확인한다. 셸·앱·플러그인·MCP·훅·다중 에이전트는 쓰지 않는다. [기본 한도 초과 시 보유 크레딧 자동 사용](https://learn.chatgpt.com/docs/pricing)을 끄는 CLI 스위치는 없다. 기본 사용 승인과 각 한도 5% 이상의 여유를 요구하고, 전후 잔액을 비교한다. 동시 사용과 잔액 반영 지연까지 서버에서 차단하는 기능은 없다.
-- `AUTH`, `QUOTA`, `BILLING_UNKNOWN`, `CREDITS_CHANGED`, `TIMEOUT`은 즉시 중단한다. 과금 수단 변경, 크레딧 구매, 한도 리셋, 자동 재시도와 모델 우회는 금지한다. 상태 조회는 명령당 20초로 제한한다. 실제 검토는 응답 대기 최대 120초(초기화와 종료를 포함한 전체 프로세스 최대 140초), 사전 점검(`--check`)은 응답 60초(전체 프로세스 90초)를 일관 적용한다.
+- `AUTH`, `QUOTA_UNKNOWN`, `BILLING_UNKNOWN`, `CREDITS_CHANGED`, `TIMEOUT`은 즉시 중단한다. `QUOTA`도 위에서 설명한 사전 검사 중 `skipped: true`인 경우를 제외하고 즉시 중단한다. 과금 수단 변경, 크레딧 구매, 한도 리셋, 자동 재시도와 모델 우회는 금지한다. 상태 조회는 명령당 20초로 제한한다. 실제 검토는 응답 대기 최대 120초(초기화와 종료를 포함한 전체 프로세스 최대 140초), 사전 점검(`--check`)은 응답 60초(전체 프로세스 90초)를 일관 적용한다.
 - 전송 직전에 작업과 모델 조합을 배타적으로 예약하고 이력을 다시 확인한 뒤 남은 순번을 배타적으로 확보한다. `%LOCALAPPDATA%\ai-collaboration\counts`의 파일명은 기존과 같은 작업 ID 해시와 순번이며 내용에는 작업 ID와 모델을 조합한 SHA-256만 저장한다. 검토 입력, 답변, 원래 작업 ID는 기록하지 않는다. `--check`는 이 기록을 만들지 않는다.
 - `RECURSION`, `REVIEW_LIMIT`, `SENSITIVE`, `ISOLATION`, `CUSTOMIZATION`, `UNVERIFIED_CLI` 등 모든 오류는 검토 실패다. 오류를 피해 검토 CLI를 직접 실행하지 않는다. 입력은 12자 이상, UTF-8 6,000바이트 이하다. 보조 검사(`validate`)는 이메일, URL·주요 절대/UNC 경로, IPv4(`127.0.0.1`, `0.0.0.0` 제외), IPv6, 주민번호·전화번호·의료/개인정보 키워드, API 키/JWT/PEM 프리픽스, 접두사가 붙은 키와 짧은 값 등 비밀값 할당, 고엔트로피 토큰을 검사한다. 데코레이터 `@`, 일반 기술 용어 식별자, 구분선은 허용한다. 검사 실패를 피하려고 인코딩하거나 분할하지 않는다.
 
